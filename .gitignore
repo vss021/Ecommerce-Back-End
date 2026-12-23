@@ -29,3 +29,7 @@ coverage/
 
 # Ignore compiled JavaScript if using TypeScript
 *.tsbuildinfo
+
+# Uploads temp & local data
+ecom-temp-uploads/
+.data/
