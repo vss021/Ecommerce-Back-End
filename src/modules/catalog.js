@@ -16,6 +16,9 @@ import {
   SupportTicket,
 } from "../models/index.js";
 import { writeLimiter } from "../middlewares/security.js";
+import { checkPincode } from "../services/shipping.js";
+
+export { checkPincode };
 
 const m = module("/api/v1", "Catalog");
 export default m;
@@ -181,7 +184,7 @@ m.get("/products/facets", { summary: "Filter facets (brands, price range, sizes,
     {
       $facet: {
         brands: [{ $match: { brand: { $nin: [null, ""] } } }, { $group: { _id: "$brand", count: { $sum: 1 } } }, { $sort: { count: -1 } }, { $limit: 30 }],
-        price: [{ $group: { _id: null, min: { $min: "$priceMin" }, max: { $max: "$priceMax" } } }],
+        price: [{ $group: { _id: null, min: { $min: "$priceMin" }, max: { $max: "$priceMin" } } }],
         sizes: [{ $unwind: "$variants" }, { $group: { _id: "$variants.attributes.size" } }, { $match: { _id: { $ne: null } } }],
         colors: [{ $unwind: "$variants" }, { $group: { _id: "$variants.attributes.color" } }, { $match: { _id: { $ne: null } } }],
       },
@@ -212,11 +215,13 @@ m.get("/products/suggest", { summary: "Autocomplete suggestions", query: z.objec
 
 m.get("/products/:slug", { summary: "Product detail by slug", params: z.object({ slug: z.string().max(120) }) }, async (req, res) => {
   const product = await Product.findOne({ slug: req.valid.params.slug, status: "published" })
+    .select("-viewCount -aiSummary -rejectionReason -__v")
     .populate("category", "name slug parent returnable returnWindowDays")
     .lean();
   if (!product) throw ApiError.notFound("Product not found");
   Product.updateOne({ _id: product._id }, { $inc: { viewCount: 1 } }).catch(() => {});
   const [withStore] = await attachStores([product]);
+  delete withStore.seller; // the store object is the public seller identity
   const { flat } = await categoryTree();
   const breadcrumbs = [];
   let cur = flat.find((c) => String(c._id) === String(product.category?._id));
@@ -275,7 +280,8 @@ export async function recomputeRating(productId) {
 m.get(
   "/products/:id/reviews",
   {
-    summary: "Product reviews",
+    auth: "optional",
+    summary: "Product reviews (votedHelpful is set for the signed-in user)",
     params: z.object({ id: zId }),
     query: z.object({ ...zPage, sort: z.enum(["recent", "helpful", "rating_high", "rating_low"]).optional(), rating: z.coerce.number().int().min(1).max(5).optional(), withImages: z.enum(["true"]).optional() }),
   },
@@ -290,7 +296,12 @@ m.get(
       Review.find(filter).sort(sort).skip(pg.skip).limit(pg.limit).populate("user", "fullName avatar").lean(),
       Review.countDocuments(filter),
     ]);
-    send(res, items, { meta: pageMeta(pg, total) });
+    let voted = new Set();
+    if (req.user && items.length) {
+      const mine = await Review.find({ _id: { $in: items.map((r) => r._id) }, helpfulVoters: req.user._id }).select("_id").lean();
+      voted = new Set(mine.map((r) => String(r._id)));
+    }
+    send(res, items.map((r) => ({ ...r, votedHelpful: voted.has(String(r._id)), mine: String(r.user?._id) === String(req.user?._id) })), { meta: pageMeta(pg, total) });
   }
 );
 
@@ -310,6 +321,9 @@ m.post(
       .select("_id")
       .lean();
     if (!order) throw ApiError.forbidden("You can review products you have received", { code: "NOT_VERIFIED_BUYER" });
+    if (await Review.exists({ product: productId, user: req.user._id })) {
+      throw ApiError.conflict("You have already reviewed this product. Edit your existing review instead.", { code: "ALREADY_REVIEWED" });
+    }
     const review = await Review.create({ ...req.valid.body, product: productId, user: req.user._id, order: order._id, verifiedPurchase: true });
     await recomputeRating(productId);
     send(res, review, { status: 201, message: "Thanks for your review!" });
@@ -463,19 +477,6 @@ m.post(
 m.get("/support/tickets", { auth: true, summary: "My support tickets" }, async (req, res) => {
   send(res, await SupportTicket.find({ user: req.user._id }).sort({ createdAt: -1 }).limit(50).lean());
 });
-
-/**
- * Rule-based serviceability (replace with Shiprocket/Delhivery serviceability API in production).
- */
-export function checkPincode(pin) {
-  if (!/^[1-9]\d{5}$/.test(pin)) return { serviceable: false, reason: "Invalid pincode" };
-  const metro = ["11", "40", "56", "60", "70", "50", "41", "38", "30"];
-  const remote = pin.startsWith("744") || pin.startsWith("19") || pin.startsWith("79") || pin.startsWith("737");
-  const eta = metro.includes(pin.slice(0, 2)) ? [2, 4] : remote ? [7, 10] : [4, 7];
-  const d = new Date();
-  d.setDate(d.getDate() + eta[1]);
-  return { serviceable: true, codAvailable: !remote, etaDays: { min: eta[0], max: eta[1] }, deliverBy: d.toISOString().slice(0, 10) };
-}
 
 m.get("/shipping/check", { summary: "Pincode serviceability & delivery estimate", query: z.object({ pincode: z.string().trim().max(10) }) }, (req, res) => {
   send(res, checkPincode(req.valid.query.pincode));

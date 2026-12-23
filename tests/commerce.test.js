@@ -233,4 +233,37 @@ describe("admin", () => {
     // admin cannot demote self
     await a.patch(`/api/v1/admin/users/${a.user._id}`).send({ role: "user" }).expect(400);
   });
+
+  it("does not echo PAN or encrypted bank data from a seller application", async () => {
+    const applicant = await shopper();
+    const res = await applicant
+      .post("/api/v1/seller/apply")
+      .send({
+        storeName: "Leaky Store",
+        pan: "ABCDE1234F",
+        bank: { accountHolder: "Test", accountNumber: "123456789012", ifsc: "HDFC0001234" },
+        pickupAddress: { line1: "Lane 1", city: "Pune", state: "Maharashtra", postalCode: "411001" },
+      })
+      .expect(201);
+    expect(res.body.data.pan).toBeUndefined();
+    expect(res.body.data.bank.accountNumberEnc).toBeUndefined();
+    expect(res.body.data.bank.accountLast4).toBe("9012");
+  });
+
+  it("suspending hides a seller's products and reinstating re-lists them", async () => {
+    const { s, p } = await setup();
+    const a = await admin();
+    const profile = (await a.get("/api/v1/admin/sellers?status=approved").expect(200)).body.data.find((x) => String(x.user._id) === String(s.user._id));
+    await a.patch(`/api/v1/admin/sellers/${profile._id}`).send({ decision: "suspend", notes: "KYC review" }).expect(200);
+    expect((await Product.findById(p._id)).status).toBe("archived");
+    await a.patch(`/api/v1/admin/sellers/${profile._id}`).send({ decision: "reinstate" }).expect(200);
+    expect((await Product.findById(p._id)).status).toBe("published");
+  });
+
+  it("validates coupon edits against the merged coupon", async () => {
+    const a = await admin();
+    const c = (await a.post("/api/v1/admin/coupons").send({ code: "PCT20", type: "percent", value: 20 }).expect(201)).body.data;
+    await a.put(`/api/v1/admin/coupons/${c._id}`).send({ value: 150 }).expect(422);
+    await a.put(`/api/v1/admin/coupons/${c._id}`).send({ expiresAt: null }).expect(200);
+  });
 });

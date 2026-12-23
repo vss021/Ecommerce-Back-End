@@ -19,6 +19,8 @@ import {
   Address,
 } from "../src/models/index.js";
 import { slugify } from "../src/lib/util.js";
+import { recomputeRating } from "../src/modules/catalog.js";
+import { creditSeller } from "../src/services/commerce.js";
 
 if (env.isProd) {
   console.error("Refusing to seed a production database");
@@ -199,6 +201,8 @@ async function main() {
     history: [{ status: "delivered" }],
   });
 
+  for (const item of demoOrder.items) await creditSeller(demoOrder, item);
+
   const reviewers = [buyer];
   for (let k = 0; k < 5; k++) reviewers.push(await mk(`reviewer${k}@shopsphere.dev`, `Reviewer ${k + 1}`, "user"));
   const comments = [
@@ -214,11 +218,7 @@ async function main() {
       const [rating, title, comment] = comments[(idx + products.indexOf(p)) % comments.length];
       await Review.create({ product: p._id, user: r._id, order: idx === 0 ? demoOrder._id : undefined, rating, title, comment, verifiedPurchase: true });
     }
-    const agg = await Review.aggregate([{ $match: { product: p._id } }, { $group: { _id: "$rating", n: { $sum: 1 } } }]);
-    const dist = [0, 0, 0, 0, 0];
-    agg.forEach((a) => (dist[a._id - 1] = a.n));
-    const count = dist.reduce((a, b) => a + b, 0);
-    await Product.updateOne({ _id: p._id }, { rating: { avg: Math.round((dist.reduce((s, n, i) => s + n * (i + 1), 0) / count) * 10) / 10, count, dist } });
+    await recomputeRating(p._id); // product + store rating
   }
 
   console.log(`Seeded ${products.length} products in ${CATEGORIES.length} categories.

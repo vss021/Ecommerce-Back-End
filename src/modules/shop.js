@@ -56,7 +56,7 @@ m.patch(
 
 m.get("/uploads/signature", { auth: true, summary: "Signed direct-upload params for Cloudinary", query: z.object({ folder: z.string().max(30) }) }, (req, res) => {
   const folder = req.valid.query.folder;
-  if (["products", "stores"].includes(folder) && !["seller", "admin"].includes(req.user.role)) throw ApiError.forbidden();
+  if (folder === "products" && !["seller", "admin"].includes(req.user.role)) throw ApiError.forbidden();
   if (["banners", "categories"].includes(folder) && req.user.role !== "admin") throw ApiError.forbidden();
   send(res, signUpload(req.user, folder));
 });
@@ -80,8 +80,8 @@ m.get("/users/me/export", { auth: true, summary: "Export my data (JSON)" }, asyn
 
 /** Account deletion = anonymisation (orders must be kept for tax law). */
 m.delete("/users/me", { auth: true, summary: "Delete my account", body: z.object({ confirm: z.literal("DELETE") }) }, async (req, res) => {
-  const open = await Order.exists({ user: req.user._id, status: { $in: ["confirmed", "processing", "shipped"] } });
-  if (open) throw ApiError.badRequest("You have orders in progress. Please wait until they are delivered.", { code: "OPEN_ORDERS" });
+  const open = await Order.exists({ user: req.user._id, status: { $in: ["pending_payment", "confirmed", "processing", "shipped", "delivered"] } });
+  if (open) throw ApiError.badRequest("You have orders in progress or still within the return window. Please try again once they are completed.", { code: "OPEN_ORDERS" });
   if (req.user.role === "seller") throw ApiError.badRequest("Seller accounts must be closed by contacting support");
   const uid = req.user._id;
   await Promise.all([

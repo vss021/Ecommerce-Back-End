@@ -19,6 +19,7 @@ import {
 import { mail, templates } from "./email.js";
 import { notify } from "./platform.js";
 import { payments } from "./payments.js";
+import { checkPincode } from "./shipping.js";
 
 // ===========================================================================
 // Transactions
@@ -111,7 +112,7 @@ export async function buildQuote(userId, { couponCode, paymentMethod = "online",
     const v = p?.variants.find((x) => String(x._id) === String(item.variant));
     const key = `${item.product}:${item.variant}`;
     if (!p || p.status !== "published" || !v || v.isActive === false) {
-      issues.push({ key, product: item.product, variant: item.variant, type: "unavailable", message: "This item is no longer available" });
+      issues.push({ key, product: item.product, variant: item.variant, name: p?.name, image: p?.images?.[0]?.url, type: "unavailable", message: "This item is no longer available" });
       continue;
     }
     if (v.stock < item.qty) {
@@ -119,6 +120,8 @@ export async function buildQuote(userId, { couponCode, paymentMethod = "online",
         key,
         product: item.product,
         variant: item.variant,
+        name: p.name,
+        image: v.images?.[0]?.url || p.images?.[0]?.url,
         type: "insufficient_stock",
         available: v.stock,
         message: v.stock ? `Only ${v.stock} left in stock` : "Out of stock",
@@ -260,6 +263,11 @@ export async function placeOrder(user, { address, paymentMethod, couponCode, use
   if (paymentMethod === "cod" && quote.pricing.total > env.COD_MAX_ORDER) {
     throw ApiError.badRequest(`Cash on delivery is available for orders up to ₹${env.COD_MAX_ORDER / 100}`, { code: "COD_LIMIT" });
   }
+  const serviceability = checkPincode(address.postalCode);
+  if (!serviceability.serviceable) throw ApiError.badRequest("We don't deliver to this pincode yet", { code: "PINCODE_NOT_SERVICEABLE" });
+  if (paymentMethod === "cod" && !serviceability.codAvailable) {
+    throw ApiError.badRequest("Cash on delivery isn't available for this pincode. Please pay online.", { code: "COD_UNAVAILABLE" });
+  }
   const recent = await Order.countDocuments({ user: user._id, createdAt: { $gte: new Date(Date.now() - 3600_000) } });
   if (recent >= env.MAX_ORDERS_PER_HOUR) throw ApiError.tooMany("Too many orders in a short time. Please try again later.");
 
@@ -389,8 +397,8 @@ export async function markOrderPaid(orderId, { providerOrderId, providerPaymentI
 
 export async function markPaymentFailed(orderId, reason) {
   await Order.updateOne(
-    { _id: orderId, "payment.status": "pending" },
-    { $set: { "payment.status": "failed" }, $push: { history: hist("payment_failed", undefined, reason) } }
+    { _id: orderId, "payment.status": "pending", status: "pending_payment" },
+    { $set: { "payment.status": "failed", status: "payment_failed" }, $push: { history: hist("payment_failed", undefined, reason) } }
   );
 }
 

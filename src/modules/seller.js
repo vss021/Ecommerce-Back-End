@@ -30,10 +30,10 @@ const SELLER = { roles: ["seller"] };
 const zStoreBase = {
   storeName: z.string().trim().min(3).max(80),
   description: z.string().trim().max(2000).optional(),
-  logo: z.string().url().max(1000).optional(),
-  banner: z.string().url().max(1000).optional(),
-  supportEmail: z.string().email().optional(),
-  supportPhone: z.string().trim().regex(/^\+?[0-9 ]{10,15}$/).optional(),
+  logo: z.string().url().max(1000).nullable().optional(),
+  banner: z.string().url().max(1000).nullable().optional(),
+  supportEmail: z.string().email().nullable().optional(),
+  supportPhone: z.string().trim().regex(/^\+?[0-9 ]{10,15}$/).nullable().optional(),
   pickupAddress: z.object({
     line1: z.string().trim().min(3).max(200),
     line2: z.string().trim().max(200).optional(),
@@ -68,7 +68,10 @@ m.post("/apply", { auth: true, summary: "Apply to become a seller", body: applyB
   if (profile) Object.assign(profile, data);
   else profile = new SellerProfile({ ...data, user: req.user._id, slug: await uniqueSlug(SellerProfile, b.storeName) });
   await profile.save();
-  send(res, profile, { status: 201, message: "Application submitted. We'll review it within 48 hours." });
+  const safe = profile.toObject();
+  delete safe.pan;
+  if (safe.bank) delete safe.bank.accountNumberEnc;
+  send(res, safe, { status: 201, message: "Application submitted. We'll review it within 48 hours." });
 });
 
 m.get("/profile", { auth: true, summary: "My seller profile / application status" }, async (req, res) => {
@@ -480,7 +483,7 @@ m.get("/earnings", { ...SELLER, summary: "Balances, ledger and payouts", query: 
   const pg = paginate(req.valid.query);
   const [balances, ledger, total, payouts] = await Promise.all([
     sellerBalances(req.user._id),
-    LedgerEntry.find({ seller: req.user._id }).sort({ createdAt: -1 }).skip(pg.skip).limit(pg.limit).lean(),
+    LedgerEntry.find({ seller: req.user._id }).sort({ createdAt: -1 }).skip(pg.skip).limit(pg.limit).populate("order", "orderNumber").lean(),
     LedgerEntry.countDocuments({ seller: req.user._id }),
     Payout.find({ seller: req.user._id }).sort({ createdAt: -1 }).limit(50).lean(),
   ]);

@@ -147,6 +147,11 @@ m.patch(
     if (role) user.role = role;
     if (status) user.status = status;
     await user.save();
+    if (before.role === "seller" && role && role !== "seller") {
+      await SellerProfile.updateOne({ user: user._id, kycStatus: "approved" }, { kycStatus: "suspended", kycNotes: reason || "Seller role removed by admin" });
+      await Product.updateMany({ seller: user._id, status: "published" }, { status: "archived", rejectionReason: "seller_suspended" });
+      cache.del("cms:");
+    }
     if (status === "banned" || (role && role !== before.role)) await revokeAllSessions(user._id);
     audit(req, "user.update", "User", user._id, { before, after: { role: user.role, status: user.status }, reason });
     send(res, user);
@@ -191,12 +196,17 @@ m.patch(
     const { decision, notes, commissionRate, autoApproveProducts } = req.valid.body;
     if (commissionRate !== undefined) profile.commissionRate = commissionRate ?? undefined;
     if (autoApproveProducts !== undefined) profile.autoApproveProducts = autoApproveProducts;
-    if (decision === "approve" || decision === "reinstate") await setSellerDecision(profile, true, notes, req.user);
-    else if (decision === "reject") await setSellerDecision(profile, false, notes, req.user);
+    if (decision === "approve" || decision === "reinstate") {
+      await setSellerDecision(profile, true, notes);
+      // Re-list products that were hidden only because of a suspension
+      await Product.updateMany({ seller: profile.user, status: "archived", rejectionReason: "seller_suspended" }, { status: "published", $unset: { rejectionReason: 1 } });
+      cache.del("cms:");
+    }
+    else if (decision === "reject") await setSellerDecision(profile, false, notes);
     else if (decision === "suspend") {
       profile.kycStatus = "suspended";
       profile.kycNotes = notes;
-      await Product.updateMany({ seller: profile.user, status: "published" }, { status: "archived" });
+      await Product.updateMany({ seller: profile.user, status: "published" }, { status: "archived", rejectionReason: "seller_suspended" });
       cache.del("cms:");
       notify(profile.user, { title: "Seller account suspended", body: notes, type: "seller" });
     }
@@ -261,7 +271,7 @@ const categoryBody = z.object({
   name: z.string().trim().min(2).max(80),
   parent: zId.nullable().optional(),
   description: z.string().max(1000).optional(),
-  image: z.string().url().max(1000).optional(),
+  image: z.string().url().max(1000).nullable().optional(),
   isActive: z.boolean().optional(),
   sortOrder: z.coerce.number().int().optional(),
   returnable: z.boolean().optional(),
@@ -308,11 +318,12 @@ m.delete("/categories/:id", { ...ADMIN, summary: "Delete empty category", params
 // ---------------------------------------------------------------------------
 // Orders
 // ---------------------------------------------------------------------------
-const orderQuery = z.object({ ...zPage, ...dateRange.shape, status: z.string().max(30).optional(), q: z.string().max(100).optional(), payment: z.string().max(20).optional() });
+const orderQuery = z.object({ ...zPage, ...dateRange.shape, status: z.string().max(30).optional(), q: z.string().max(100).optional(), payment: z.string().max(20).optional(), itemStatus: z.string().max(60).optional() });
 async function orderFilter(q) {
   const filter = { ...rangeFilter(q) };
   if (q.status) filter.status = q.status;
   if (q.payment) filter["payment.method"] = q.payment;
+  if (q.itemStatus) filter["items.status"] = { $in: q.itemStatus.split(",") };
   if (q.q) {
     const rx = new RegExp(escapeRegex(q.q), "i");
     const users = await User.find({ $or: [{ email: rx }, { fullName: rx }] }).select("_id").limit(50).lean();
@@ -406,11 +417,11 @@ const couponBody = z.object({
   description: z.string().max(200).optional(),
   type: z.enum(["percent", "flat"]),
   value: z.coerce.number().int().min(1),
-  maxDiscount: zMoney.optional(),
+  maxDiscount: zMoney.nullable().optional(),
   minOrderValue: zMoney.optional(),
-  startsAt: z.coerce.date().optional(),
-  expiresAt: z.coerce.date().optional(),
-  usageLimit: z.coerce.number().int().min(1).optional(),
+  startsAt: z.coerce.date().nullable().optional(),
+  expiresAt: z.coerce.date().nullable().optional(),
+  usageLimit: z.coerce.number().int().min(1).nullable().optional(),
   perUserLimit: z.coerce.number().int().min(0).optional(),
   firstOrderOnly: z.boolean().optional(),
   categories: z.array(zId).optional(),
@@ -429,9 +440,10 @@ m.post("/coupons", { ...ADMIN, summary: "Create coupon", body: couponBody }, asy
   send(res, c, { status: 201 });
 });
 m.put("/coupons/:id", { ...ADMIN, summary: "Update coupon", params: z.object({ id: zId }), body: couponBody.partial() }, async (req, res) => {
-  checkCoupon(req.valid.body);
+  const existing = await Coupon.findById(req.valid.params.id).lean();
+  if (!existing) throw ApiError.notFound("Coupon not found");
+  checkCoupon({ ...existing, ...req.valid.body }); // validate the merged result, not just the patch
   const c = await Coupon.findByIdAndUpdate(req.valid.params.id, req.valid.body, { new: true, runValidators: true });
-  if (!c) throw ApiError.notFound("Coupon not found");
   audit(req, "coupon.update", "Coupon", c._id, req.valid.body);
   send(res, c);
 });
