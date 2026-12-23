@@ -14,5 +14,5 @@ export const logger = pino({
     ],
     censor: "[redacted]",
   },
-  transport: env.isDev ? { target: "pino-pretty", options: { colorize: true, translateTime: "SYS:HH:MM:ss" } } : undefined,
+  transport: env.isDev && !process.env.LOG_JSON ? { target: "pino-pretty", options: { colorize: true, translateTime: "SYS:HH:MM:ss" } } : undefined,
 });
