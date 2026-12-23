@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
+import crypto from 'crypto';
 
 const userModel = new mongoose.Schema(
   {
@@ -121,6 +122,7 @@ userModel.methods.getResetPasswordToken = function () {
 
   return resetToken;
 };
+
 
 const USER = mongoose.model("USER", userModel);
 export default USER;

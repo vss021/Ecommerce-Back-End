@@ -15,7 +15,7 @@ export const cloudinaryFileUploader = async ({ file, folderName }) => {
     return uploaded;
   } catch (error) {
     console.error("Cloudinary upload error:", error.message);
-    return next(new ErrorHandler("File upload failed. Try again.", 500));
+    return new ErrorHandler("File upload failed. Try again.", 500);
   }
   
 };
