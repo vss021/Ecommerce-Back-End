@@ -1,320 +1,141 @@
-# MERN E-commerce Project – Back-End
+# E-commerce API
 
-This is the **Back-End** part of a MERN (MongoDB, Express, React, Node.js) E-commerce application.
+The back end for an online shop, built with Node.js, Express and MongoDB. It has separate routes for customers, moderators (sellers) and admins. **Work in progress.**
 
----
+Front end: [Eccmmerce-FrontEnd](https://github.com/vss021/Eccmmerce-FrontEnd) (not connected yet)
 
-## 📁 Project Structure
+## What it covers
+
+- **Customers:** sign up, log in, profile, likes, cart and orders
+- **Moderators:** manage their own products and see their orders, earnings and refunds
+- **Admins:** manage users, products and orders, and see site statistics
+- Passwords hashed with bcrypt, and login tokens (JWT) kept in an httpOnly cookie
+
+## Run it
+
+You need Node.js and a MongoDB database.
+
+```bash
+npm install
 ```
-back-end/
-├── controllers/      # Route handler logic (e.g., userControllers.js)
-├── DBConnection/     # Database connection setup (e.g., ConnectionString.js)
-├── middlewares/      # Custom Express middlewares (e.g., ErrorHandler.js)
-├── models/           # Mongoose schemas/models (User, Product, Order, etc.)
-├── routes/           # Express route definitions (e.g., userRoutes.js)
-├── .env              # Environment variables (not committed to VCS)
-├── app.js            # Express app initialization, middleware, routes, DB connect
-├── server.js         # Application entry point, starts the server
-├── package.json      # Project metadata, dependencies, and scripts
-└── README.md         # Project documentation (this file)
+
+Create a `.env` file:
+
+```
+MOGO_URL=your_mongodb_connection_string
+JWT_SECRET_KEY=a_long_random_string
+JWT_EXPIRES=7
+PORT=4000
 ```
 
+`MOGO_URL` is spelled this way in the code. `JWT_EXPIRES` is a number of days.
 
----
-
-## 🗂️ Models Overview
-
-### 1. **User Model (`userModel.js`)**
-Defines user accounts with fields for email, password (hashed), phone number, full name, address, role (user/admin/moderator), status (active/inactive/banned/pending), and fields for password reset and email verification.  
-**Purpose:** Handles authentication, authorization, and user management.
-
-### 2. **Product Model (`productsModel.js`)**
-Represents products in the store.  
-- **Fields:** Name, description, brand, categories, price, discount, final price (auto-calculated), currency, inventory count, images, average rating, rating count, reviews (with reviewer, rating, comment, date), and availability.
-- **Features:**  
-  - Supports multiple categories and images per product.
-  - Automatically calculates the final price based on discount.
-  - Stores user reviews and ratings.
-
-### 3. **Order Model (`orderModel.js`)**
-Represents customer orders.  
-- **Fields:** User reference, list of purchased items (product, quantity, price at purchase), total amount, shipping address, payment status (pending/online/failed/refunded), order status (processing/shipped/delivered/cancelled), payment method, timestamps for order and delivery.
-- **Purpose:** Tracks all order details, status, and payment info.
-
-### 4. **Add To Cart Model (`addToCartModel.js`)**
-Tracks products added to a user's cart.  
-- **Fields:** User reference, array of products (product reference and quantity).
-- **Purpose:** Allows users to manage their shopping cart before checkout.
-
-### 5. **Like Model (`likeModel.js`)**
-Tracks products liked by a user.  
-- **Fields:** User reference, array of liked product references.
-- **Purpose:** Enables wishlist or favorite functionality.
-
-### 6. **Login History Model (`loginHistoryModel.js`)**
-Logs user login activity.  
-- **Fields:** User reference, login timestamp, IP address, user agent, device info.
-- **Purpose:** Security and auditing of user logins.
-
-
-**Legend:**  
-- PK = Primary Key  
-- FK = Foreign Key  
-- [ ... ] = Array of embedded documents or references  
-- 1——< = One-to-many relationship
-
----
-
-**Summary of Relationships:**
-- A USER can have many ORDERS, ADD_TO_CART, LIKE, LOGIN_HISTORY, and REVIEWS.
-- A PRODUCT can have many REVIEWS and be referenced in many ORDER_ITEM, ADD_TO_CART, and LIKE.
-- An ORDER contains multiple ORDER_ITEMs, each referencing a PRODUCT.
-- ADD_TO_CART and LIKE reference multiple PRODUCTS for a USER.
-- LOGIN_HISTORY logs multiple entries per USER.
-
-This structure supports authentication, product management, cart, wishlist, order processing, and login auditing.
----
-
-## 🛣️ User Authentication Routing Documentation
-
-### 1. **User Registration (Sign Up)**
-
-- **Endpoint:**  
-  `POST /api/v1/auth/signup`
-
-- **Description:**  
-  Registers a new user with email, password, and phone number.
-
-- **Request Body (`req.body`):**
-  ```json
-  {
-    "email": "user@example.com",
-    "password": "yourPassword123",
-    "phone": "1234567890"
-  }
+```bash
+npm run dev
 ```
-- **Success Response (`Res.data`):**
-    - **Status:** `201 `
-    - **Body:**  
+
+The API runs at http://localhost:4000. Use `npm start` to run it without auto-restart.
+
+## Endpoints
+
+### Accounts: `/api/v1/auth`
+
+| Method | Path | Purpose | Login needed |
+| --- | --- | --- | --- |
+| POST | `/signup` | Create an account | No |
+| POST | `/signin` | Log in | No |
+| GET | `/logout` | Log out | Yes |
+| GET | `/getuser` | Get your details | Yes |
+| POST | `/update` | Update your profile | Yes |
+
+Sign up:
+
 ```json
-{
-  "success": true,
-  "user": {
-    "_id": "userObjectId",
-    "email": "user@example.com",
-    "phoneNumber": "1234567890",
-    "password": "hashedPassword",
-    "__v": 0
-  }
-}
+{ "email": "user@example.com", "password": "secret123", "phone": "1234567890" }
+```
 
-- **Error Responses:**
+Log in:
 
-  - **Missing Fields:**  
-    - **Status:** `400 Bad Request`
-    - **Body:**  
-      ```json
-      { "message": "All fields are required " }
-      ```
+```json
+{ "email": "user@example.com", "password": "secret123" }
+```
 
-  - **Email Already Exists:**  
-    - **Status:** `409 Conflict`
-    - **Body:**  
-      ```json
-      { "message": "Email Already Exist!" }
-      ```
+Both return `success`, `message`, `user` and `token`, and set the login cookie.
 
-  - **Server Error:**  
-    - **Status:** `500 Internal Server Error`
-    - **Body:**  
-      ```json
-      { "message": "Server error. Please try again later." }
-      ```
+### Likes and cart: `/api/v1/cart` (customer login)
 
-### 2. **User Login (Sign In)**
+| Method | Path | Purpose |
+| --- | --- | --- |
+| PUT | `/add-like/:id` | Like a product |
+| PUT | `/add-cart/:id` | Add to cart |
+| PUT | `/update-item/:id` | Change quantity |
+| PUT | `/remove-item/:id` | Remove from cart |
 
-- **Endpoint:**  
-  `POST /api/v1/auth/signin`
+### Orders: `/api/v1/order` (customer login)
 
-- **Description:**  
-  Authenticates a user using email and password.
+| Method | Path | Purpose |
+| --- | --- | --- |
+| PUT | `/user` | Place an order |
+| GET | `/get/:id` | Get your orders |
+| GET | `/get/all/:id` | Get order details |
+| PUT | `/cancle/:id` | Cancel an order |
 
-- **Request Body (`req.body`):**
-  ```json
-  {
-    "email": "user@example.com",
-    "password": "yourPassword123"
-  }
-  ```
+### Moderator: `/api/v1/moderator` (moderator login)
 
-  - **Success Response (`Res.data`):**
-    - **Status:** `201`
-    - **Body:**
-      ```json
-      {
-        "userExist": {
-          "_id": "userObjectId",
-          "email": "user@example.com",
-          "phoneNumber": "1234567890",
-          "password": "hashedPassword",
-          "__v": 0
-        },
-        "success": true
-      }
-      ```
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/add-product` | Add a product |
+| GET | `/get-all-product` | List your products |
+| GET | `/get-one/:id` | Get one product |
+| PUT | `/update/:id` | Update a product |
+| DELETE | `/delete/:id` | Delete a product |
+| GET | `/get-all` | Orders for your products |
+| GET | `/monitor` | Earnings and refunds |
+| PUT | `/monitor` | Update an order item's status |
 
-- **Error Responses:**
+### Admin: `/api/v1/admin` (admin login)
 
-  - **Missing Fields:**  
-    - **Status:** `400 Bad Request`
-    - **Body:**  
-      ```json
-      { "message": "All Field Required" }
-      ```
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/users` | List users |
+| PUT | `/users/:id` | Change a user's role |
+| DELETE | `/user/:id` | Delete a user |
+| GET | `/orders` | List all orders |
+| GET | `/products` | List all products |
+| GET | `/product/:productId` | Get one product |
+| POST | `/product/add` | Add a product |
+| PUT | `/product/update` | Update a product |
+| DELETE | `/product/:productId` | Delete a product |
+| GET | `/start` | Site statistics |
 
-  - **User Not Found:**  
-    - **Status:** `404 Not Found`
-    - **Body:**  
-      ```json
-      { "message": "User Not Found" }
-      ```
+## Data models
 
-  - **Invalid Password:**  
-    - **Status:** `404 Not Found`
-    - **Body:**  
-      ```json
-      { "message": "Invalid Password" }
-      ```
+| Model | What it stores |
+| --- | --- |
+| User | Email, hashed password, phone, name, address, role and status |
+| Product | Name, brand, categories, price, discount, stock, images and reviews |
+| Order | Customer, items, total, address, payment status and order status |
+| Cart | Products and quantities for a user |
+| Like | Products a user likes |
+| Login history | Time, IP address and device of each login (not used yet) |
 
-  - **Server Error:**  
-    - **Status:** `500 Internal Server Error`
-    - **Body:**  
-      ```json
-      { "message": "Server error. Please try again later." }
-      ```
+The final price of a product is worked out from its price and discount.
 
-    ## ⚡ User Authentication Routing Documentation
+## Not finished yet
 
-    ### 1. **User Registration (Sign Up)**
+- `PUT /api/v1/admin/order/:orderId/status` returns the order list instead of changing the status
+- Image upload to Cloudinary has code but isn't set up
+- Errors use Express's default error page instead of JSON
 
-    - **Endpoint:**  
-        `POST /api/v1/auth/signup`
+## Structure
 
-    - **Description:**  
-        Registers a new user with email, password, and phone number.
-
-    - **Request Body (`req.body`):**
-        ```json
-        {
-            "email": "user@example.com",
-            "password": "yourPassword123",
-            "phone": "1234567890"
-        }
-        ```
-
-    - **Success Response (`Res.data`):**
-        - **Status:** `201`
-        - **Body:**  
-            ```json
-            {
-                "success": true,
-                "user": {
-                    "_id": "userObjectId",
-                    "email": "user@example.com",
-                    "phoneNumber": "1234567890",
-                    "password": "hashedPassword",
-                    "__v": 0
-                }
-            }
-            ```
-
-    - **Error Responses:**
-
-        - **Missing Fields:**  
-            - **Status:** `400 Bad Request`
-            - **Body:**  
-                ```json
-                { "message": "All fields are required " }
-                ```
-
-        - **Email Already Exists:**  
-            - **Status:** `409 Conflict`
-            - **Body:**  
-                ```json
-                { "message": "Email Already Exist!" }
-                ```
-
-        - **Server Error:**  
-            - **Status:** `500 Internal Server Error`
-            - **Body:**  
-                ```json
-                { "message": "Server error. Please try again later." }
-                ```
-
-    ---
-
-    ### 2. **User Login (Sign In)**
-
-    - **Endpoint:**  
-        `POST /api/v1/auth/signin`
-
-    - **Description:**  
-        Authenticates a user using email and password.
-
-    - **Request Body (`req.body`):**
-        ```json
-        {
-            "email": "user@example.com",
-            "password": "yourPassword123"
-        }
-        ```
-
-    - **Success Response (`Res.data`):**
-        - **Status:** `201`
-        - **Body:**
-            ```json
-            {
-                "userExist": {
-                    "_id": "userObjectId",
-                    "email": "user@example.com",
-                    "phoneNumber": "1234567890",
-                    "password": "hashedPassword",
-                    "__v": 0
-                },
-                "success": true
-            }
-            ```
-
-    - **Error Responses:**
-
-        - **Missing Fields:**  
-            - **Status:** `400 Bad Request`
-            - **Body:**  
-                ```json
-                { "message": "All Field Required" }
-                ```
-
-        - **User Not Found:**  
-            - **Status:** `404 Not Found`
-            - **Body:**  
-                ```json
-                { "message": "User Not Found" }
-                ```
-
-        - **Invalid Password:**  
-            - **Status:** `404 Not Found`
-            - **Body:**  
-                ```json
-                { "message": "Invalid Password" }
-                ```
-
-        - **Server Error:**  
-            - **Status:** `500 Internal Server Error`
-            - **Body:**  
-                ```json
-                { "message": "Server error. Please try again later." }
-                ```
-
-1. **Install dependencies:**
-   ```bash
-   npm install
+```
+server.js       Starts the server
+app.js          Express setup and routes
+routes/         API paths
+controllers/    Request handling
+models/         Database models
+middlewares/    Login and role checks, error class
+utils/          Login token and image upload helpers
+DBConnection/   MongoDB connection
+```
