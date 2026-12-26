@@ -1,320 +1,82 @@
-# MERN E-commerce Project – Back-End
+# ShopSphere API
 
-This is the **Back-End** part of a MERN (MongoDB, Express, React, Node.js) E-commerce application.
+REST API for a multi-vendor e-commerce marketplace: shoppers, sellers and admins.
+Node.js 22 · Express 5 · MongoDB (Mongoose 9) · Zod · Vitest.
 
----
+- Interactive docs: `http://localhost:4000/docs` (OpenAPI JSON at `/api/v1/openapi.json`, generated from the route definitions)
+- Health: `/healthz` (liveness), `/readyz` (database)
 
-## 📁 Project Structure
-```
-back-end/
-├── controllers/      # Route handler logic (e.g., userControllers.js)
-├── DBConnection/     # Database connection setup (e.g., ConnectionString.js)
-├── middlewares/      # Custom Express middlewares (e.g., ErrorHandler.js)
-├── models/           # Mongoose schemas/models (User, Product, Order, etc.)
-├── routes/           # Express route definitions (e.g., userRoutes.js)
-├── .env              # Environment variables (not committed to VCS)
-├── app.js            # Express app initialization, middleware, routes, DB connect
-├── server.js         # Application entry point, starts the server
-├── package.json      # Project metadata, dependencies, and scripts
-└── README.md         # Project documentation (this file)
+## Quick start
+
+```bash
+cp .env.example .env            # then edit secrets
+npm install
+npm run seed -- --reset         # demo data (refuses NODE_ENV=production)
+npm run dev                     # http://localhost:4000
 ```
 
+MongoDB must run as a **replica set** for multi-document transactions (checkout, cancellations).
+Atlas always is. Locally: `mongod --replSet rs0` once, then `mongosh --eval "rs.initiate()"`, and use
+`MONGO_URI=mongodb://127.0.0.1:27017/shopsphere?replicaSet=rs0`. Without a replica set the API still works
+and falls back to compensating writes (a warning is logged at boot).
 
----
+Or run the full stack (API, web, MongoDB, Mailpit) from the parent folder: `docker compose up --build`.
 
-## 🗂️ Models Overview
+Seed accounts (password `Passw0rd!`): `admin@shopsphere.dev`, `seller@shopsphere.dev`, `seller2@shopsphere.dev`, `buyer@shopsphere.dev`. Coupons: `WELCOME10`, `FLAT100`.
 
-### 1. **User Model (`userModel.js`)**
-Defines user accounts with fields for email, password (hashed), phone number, full name, address, role (user/admin/moderator), status (active/inactive/banned/pending), and fields for password reset and email verification.  
-**Purpose:** Handles authentication, authorization, and user management.
+## Scripts
 
-### 2. **Product Model (`productsModel.js`)**
-Represents products in the store.  
-- **Fields:** Name, description, brand, categories, price, discount, final price (auto-calculated), currency, inventory count, images, average rating, rating count, reviews (with reviewer, rating, comment, date), and availability.
-- **Features:**  
-  - Supports multiple categories and images per product.
-  - Automatically calculates the final price based on discount.
-  - Stores user reviews and ratings.
+| Script | What it does |
+|---|---|
+| `npm run dev` / `npm start` | Start with nodemon / plain node |
+| `npm test` | Integration tests (Vitest + Supertest on an in-memory MongoDB replica set) |
+| `npm run lint` / `npm run format` | ESLint / Prettier |
+| `npm run seed -- --reset` | Demo catalog, users, banners, coupons, a delivered order and reviews |
+| `npm run create-admin -- you@example.com "Str0ngPass" "Your Name"` | Create or promote an admin |
+| `npm run migrate:legacy -- --dry-run` | Migrate v1 data (moderators → sellers, old products → drafts) |
 
-### 3. **Order Model (`orderModel.js`)**
-Represents customer orders.  
-- **Fields:** User reference, list of purchased items (product, quantity, price at purchase), total amount, shipping address, payment status (pending/online/failed/refunded), order status (processing/shipped/delivered/cancelled), payment method, timestamps for order and delivery.
-- **Purpose:** Tracks all order details, status, and payment info.
+## Architecture
 
-### 4. **Add To Cart Model (`addToCartModel.js`)**
-Tracks products added to a user's cart.  
-- **Fields:** User reference, array of products (product reference and quantity).
-- **Purpose:** Allows users to manage their shopping cart before checkout.
-
-### 5. **Like Model (`likeModel.js`)**
-Tracks products liked by a user.  
-- **Fields:** User reference, array of liked product references.
-- **Purpose:** Enables wishlist or favorite functionality.
-
-### 6. **Login History Model (`loginHistoryModel.js`)**
-Logs user login activity.  
-- **Fields:** User reference, login timestamp, IP address, user agent, device info.
-- **Purpose:** Security and auditing of user logins.
-
-
-**Legend:**  
-- PK = Primary Key  
-- FK = Foreign Key  
-- [ ... ] = Array of embedded documents or references  
-- 1——< = One-to-many relationship
-
----
-
-**Summary of Relationships:**
-- A USER can have many ORDERS, ADD_TO_CART, LIKE, LOGIN_HISTORY, and REVIEWS.
-- A PRODUCT can have many REVIEWS and be referenced in many ORDER_ITEM, ADD_TO_CART, and LIKE.
-- An ORDER contains multiple ORDER_ITEMs, each referencing a PRODUCT.
-- ADD_TO_CART and LIKE reference multiple PRODUCTS for a USER.
-- LOGIN_HISTORY logs multiple entries per USER.
-
-This structure supports authentication, product management, cart, wishlist, order processing, and login auditing.
----
-
-## 🛣️ User Authentication Routing Documentation
-
-### 1. **User Registration (Sign Up)**
-
-- **Endpoint:**  
-  `POST /api/v1/auth/signup`
-
-- **Description:**  
-  Registers a new user with email, password, and phone number.
-
-- **Request Body (`req.body`):**
-  ```json
-  {
-    "email": "user@example.com",
-    "password": "yourPassword123",
-    "phone": "1234567890"
-  }
 ```
-- **Success Response (`Res.data`):**
-    - **Status:** `201 `
-    - **Body:**  
-```json
-{
-  "success": true,
-  "user": {
-    "_id": "userObjectId",
-    "email": "user@example.com",
-    "phoneNumber": "1234567890",
-    "password": "hashedPassword",
-    "__v": 0
-  }
-}
+src/
+  config/      env (Zod-validated at boot), db, logger (pino)
+  lib/         router builder (auth + validation + OpenAPI in one place), errors, utils, cache
+  middlewares/ auth (JWT + role), security (rate limits, CSRF, $-key stripping), errors
+  models/      user, catalog, commerce, platform
+  services/    commerce (pricing, stock, orders, refunds, ledger), payments (Razorpay, mock),
+               session (tokens), email (templates), invoice (GST PDF), platform (audit, notify, uploads)
+  modules/     auth, catalog, shop, payments, seller, admin, ai   ← HTTP routes
+  jobs/        payment expiry, abandoned carts, ledger maturity, order completion (Mongo lease locks)
+```
 
-- **Error Responses:**
+Every route is declared through `module(prefix, tag).get/post/...(path, { auth, roles, body, query, params, summary }, handler)`.
+The same declaration enforces authentication, validates input with Zod (`req.valid`), and documents the route in OpenAPI.
 
-  - **Missing Fields:**  
-    - **Status:** `400 Bad Request`
-    - **Body:**  
-      ```json
-      { "message": "All fields are required " }
-      ```
+Responses: `{ success: true, data, meta? }` · errors: `{ success: false, error: { code, message, details? }, requestId }`.
+**All money is integer paise.**
 
-  - **Email Already Exists:**  
-    - **Status:** `409 Conflict`
-    - **Body:**  
-      ```json
-      { "message": "Email Already Exist!" }
-      ```
+## Key behaviours
 
-  - **Server Error:**  
-    - **Status:** `500 Internal Server Error`
-    - **Body:**  
-      ```json
-      { "message": "Server error. Please try again later." }
-      ```
+- **Auth**: 15-minute access token + 30-day rotating refresh token (httpOnly cookies; refresh path-scoped). Reusing a rotated refresh token revokes the whole session family. Email OTP (10 min, 5 attempts), account lockout after 5 failed logins, password reset tokens are hashed and single-use, `tokenVersion` kills every session on password change or ban. Google sign-in when `GOOGLE_CLIENT_ID/SECRET` are set.
+- **CSRF**: browser sessions must send `X-CSRF-Token` (from `GET /api/v1/auth/csrf`) on writes. Bearer-token clients are exempt.
+- **Checkout**: the cart is always re-priced from the database. Stock is decremented with conditional updates inside a transaction, so concurrent buyers can't oversell (there is a test for this). Online orders reserve stock for `PAYMENT_WINDOW_MIN` minutes, after which a job cancels them and releases the stock.
+- **Payments**: `PAYMENT_PROVIDER=razorpay` (UPI, cards, netbanking) or `mock` (dev/tests only; refused in production). Signature verification on return, and a webhook as the source of truth: point Razorpay at `POST {API}/api/v1/payments/webhooks/razorpay` with events `payment.captured`, `payment.failed`, `refund.processed`. Webhooks are verified and deduplicated.
+- **Orders**: per-item fulfilment (`confirmed → packed → shipped → out_for_delivery → delivered`) by each seller, cancellations with automatic restock + refund (gateway for online money, wallet for COD/wallet money), returns within the category's window, GST invoice PDF (CGST/SGST vs IGST by seller and buyer state).
+- **Marketplace money**: delivered items credit the seller ledger (sale − commission). Credits become available after the return window, and admins record payouts against available balances.
+- **AI (optional, `ANTHROPIC_API_KEY`)**: listing writer for sellers, review summaries on product pages, and a shopping-assistant chat that uses tools to read live products and the user's orders. Uses `claude-opus-5-5` with server-side refusal fallbacks.
 
-### 2. **User Login (Sign In)**
+## Production checklist
 
-- **Endpoint:**  
-  `POST /api/v1/auth/signin`
+- `NODE_ENV=production`, strong `JWT_ACCESS_SECRET` (≥32 chars) and `ENCRYPTION_KEY` (64 hex)
+- HTTPS everywhere. Behind a proxy set `TRUST_PROXY=1`. Serve web + API from the same site (e.g. `shop.com` + `api.shop.com`, or one origin with `/api` proxied as in `front-end/nginx.conf`); otherwise set `COOKIE_SAMESITE=none`
+- MongoDB Atlas (replica set, backups, point-in-time restore)
+- Real SMTP provider with SPF/DKIM/DMARC on your domain
+- Razorpay live keys + webhook secret; Cloudinary for images
+- `SENTRY_DSN` (and `npm i @sentry/node`) for error tracking; ship pino JSON logs to your log platform
+- Run more than one API instance behind a load balancer. The rate-limit store and in-memory cache are per-instance; move them to Redis when you scale out
 
-- **Description:**  
-  Authenticates a user using email and password.
+## Migrating from v1
 
-- **Request Body (`req.body`):**
-  ```json
-  {
-    "email": "user@example.com",
-    "password": "yourPassword123"
-  }
-  ```
-
-  - **Success Response (`Res.data`):**
-    - **Status:** `201`
-    - **Body:**
-      ```json
-      {
-        "userExist": {
-          "_id": "userObjectId",
-          "email": "user@example.com",
-          "phoneNumber": "1234567890",
-          "password": "hashedPassword",
-          "__v": 0
-        },
-        "success": true
-      }
-      ```
-
-- **Error Responses:**
-
-  - **Missing Fields:**  
-    - **Status:** `400 Bad Request`
-    - **Body:**  
-      ```json
-      { "message": "All Field Required" }
-      ```
-
-  - **User Not Found:**  
-    - **Status:** `404 Not Found`
-    - **Body:**  
-      ```json
-      { "message": "User Not Found" }
-      ```
-
-  - **Invalid Password:**  
-    - **Status:** `404 Not Found`
-    - **Body:**  
-      ```json
-      { "message": "Invalid Password" }
-      ```
-
-  - **Server Error:**  
-    - **Status:** `500 Internal Server Error`
-    - **Body:**  
-      ```json
-      { "message": "Server error. Please try again later." }
-      ```
-
-    ## ⚡ User Authentication Routing Documentation
-
-    ### 1. **User Registration (Sign Up)**
-
-    - **Endpoint:**  
-        `POST /api/v1/auth/signup`
-
-    - **Description:**  
-        Registers a new user with email, password, and phone number.
-
-    - **Request Body (`req.body`):**
-        ```json
-        {
-            "email": "user@example.com",
-            "password": "yourPassword123",
-            "phone": "1234567890"
-        }
-        ```
-
-    - **Success Response (`Res.data`):**
-        - **Status:** `201`
-        - **Body:**  
-            ```json
-            {
-                "success": true,
-                "user": {
-                    "_id": "userObjectId",
-                    "email": "user@example.com",
-                    "phoneNumber": "1234567890",
-                    "password": "hashedPassword",
-                    "__v": 0
-                }
-            }
-            ```
-
-    - **Error Responses:**
-
-        - **Missing Fields:**  
-            - **Status:** `400 Bad Request`
-            - **Body:**  
-                ```json
-                { "message": "All fields are required " }
-                ```
-
-        - **Email Already Exists:**  
-            - **Status:** `409 Conflict`
-            - **Body:**  
-                ```json
-                { "message": "Email Already Exist!" }
-                ```
-
-        - **Server Error:**  
-            - **Status:** `500 Internal Server Error`
-            - **Body:**  
-                ```json
-                { "message": "Server error. Please try again later." }
-                ```
-
-    ---
-
-    ### 2. **User Login (Sign In)**
-
-    - **Endpoint:**  
-        `POST /api/v1/auth/signin`
-
-    - **Description:**  
-        Authenticates a user using email and password.
-
-    - **Request Body (`req.body`):**
-        ```json
-        {
-            "email": "user@example.com",
-            "password": "yourPassword123"
-        }
-        ```
-
-    - **Success Response (`Res.data`):**
-        - **Status:** `201`
-        - **Body:**
-            ```json
-            {
-                "userExist": {
-                    "_id": "userObjectId",
-                    "email": "user@example.com",
-                    "phoneNumber": "1234567890",
-                    "password": "hashedPassword",
-                    "__v": 0
-                },
-                "success": true
-            }
-            ```
-
-    - **Error Responses:**
-
-        - **Missing Fields:**  
-            - **Status:** `400 Bad Request`
-            - **Body:**  
-                ```json
-                { "message": "All Field Required" }
-                ```
-
-        - **User Not Found:**  
-            - **Status:** `404 Not Found`
-            - **Body:**  
-                ```json
-                { "message": "User Not Found" }
-                ```
-
-        - **Invalid Password:**  
-            - **Status:** `404 Not Found`
-            - **Body:**  
-                ```json
-                { "message": "Invalid Password" }
-                ```
-
-        - **Server Error:**  
-            - **Status:** `500 Internal Server Error`
-            - **Body:**  
-                ```json
-                { "message": "Server error. Please try again later." }
-                ```
-
-1. **Install dependencies:**
-   ```bash
-   npm install
+v1 stored users in `users` (kept), and products/orders/carts in `productmodels`/`ordermodels`/`cartmodels` (left untouched).
+`npm run migrate:legacy -- --dry-run` previews the changes; without the flag it:
+converts `moderator` users to `seller` with an approved store profile, normalises user fields, and copies old products into the new catalog as **drafts** (prices converted to paise, inventory becomes a single variant).
