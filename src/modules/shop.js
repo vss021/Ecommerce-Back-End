@@ -49,7 +49,7 @@ m.patch(
     if (body.avatar !== undefined && req.user.avatar?.publicId && req.user.avatar.publicId !== body.avatar?.publicId) {
       destroyImages([req.user.avatar.publicId]);
     }
-    const user = await User.findByIdAndUpdate(req.user._id, { $set: body }, { new: true, runValidators: true });
+    const user = await User.findByIdAndUpdate(req.user._id, { $set: body }, { returnDocument: "after", runValidators: true });
     send(res, { user }, { message: "Profile updated" });
   }
 );
@@ -136,7 +136,7 @@ m.post("/addresses", { auth: true, summary: "Add address", body: addressBody }, 
 });
 
 m.put("/addresses/:id", { auth: true, summary: "Update address", params: z.object({ id: zId }), body: addressBody.partial() }, async (req, res) => {
-  const a = await Address.findOneAndUpdate({ _id: req.valid.params.id, user: req.user._id }, req.valid.body, { new: true, runValidators: true });
+  const a = await Address.findOneAndUpdate({ _id: req.valid.params.id, user: req.user._id }, req.valid.body, { returnDocument: "after", runValidators: true });
   if (!a) throw ApiError.notFound("Address not found");
   if (a.isDefault) await setDefault(req.user._id, a._id);
   send(res, a);

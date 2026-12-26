@@ -61,7 +61,7 @@ export const SupportTicket = mongoose.model("SupportTicket", ticketSchema);
 const counterSchema = new Schema({ _id: String, seq: { type: Number, default: 0 } });
 export const Counter = mongoose.model("Counter", counterSchema);
 export async function nextSeq(name, session) {
-  const c = await Counter.findOneAndUpdate({ _id: name }, { $inc: { seq: 1 } }, { upsert: true, new: true, session });
+  const c = await Counter.findOneAndUpdate({ _id: name }, { $inc: { seq: 1 } }, { upsert: true, returnDocument: "after", session });
   return c.seq;
 }
 

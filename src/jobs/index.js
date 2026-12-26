@@ -16,7 +16,7 @@ async function acquire(name, ms) {
     const r = await Lock.findOneAndUpdate(
       { _id: name, $or: [{ lockedUntil: { $lt: now } }, { lockedUntil: null }] },
       { lockedUntil: new Date(now.getTime() + ms) },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: "after" }
     );
     return Boolean(r);
   } catch (err) {

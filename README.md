@@ -1,7 +1,7 @@
 # ShopSphere API
 
 REST API for a multi-vendor e-commerce marketplace: shoppers, sellers and admins.
-Node.js 22 · Express 5 · MongoDB (Mongoose 8) · Zod · Vitest.
+Node.js 22 · Express 5 · MongoDB (Mongoose 9) · Zod · Vitest.
 
 - Interactive docs: `http://localhost:4000/docs` (OpenAPI JSON at `/api/v1/openapi.json`, generated from the route definitions)
 - Health: `/healthz` (liveness), `/readyz` (database)

@@ -267,7 +267,7 @@ export async function recomputeRating(productId) {
   for (const r of rows) dist[r._id - 1] = r.n;
   const count = dist.reduce((a, b) => a + b, 0);
   const avg = count ? Math.round((dist.reduce((s, n, i) => s + n * (i + 1), 0) / count) * 10) / 10 : 0;
-  const p = await Product.findByIdAndUpdate(pid, { rating: { avg, count, dist } }, { new: true }).select("seller").lean();
+  const p = await Product.findByIdAndUpdate(pid, { rating: { avg, count, dist } }, { returnDocument: "after" }).select("seller").lean();
   if (p) {
     const [s] = await Product.aggregate([
       { $match: { seller: p.seller, "rating.count": { $gt: 0 } } },
@@ -331,7 +331,7 @@ m.post(
 );
 
 m.put("/reviews/:id", { auth: true, summary: "Edit my review", params: z.object({ id: zId }), body: reviewBody }, async (req, res) => {
-  const review = await Review.findOneAndUpdate({ _id: req.valid.params.id, user: req.user._id }, req.valid.body, { new: true });
+  const review = await Review.findOneAndUpdate({ _id: req.valid.params.id, user: req.user._id }, req.valid.body, { returnDocument: "after" });
   if (!review) throw ApiError.notFound("Review not found");
   await recomputeRating(review.product);
   send(res, review);
@@ -354,7 +354,7 @@ m.post("/reviews/:id/helpful", { auth: true, summary: "Toggle 'helpful' vote", p
 });
 
 m.post("/reviews/:id/report", { auth: true, summary: "Report an abusive review", params: z.object({ id: zId }) }, async (req, res) => {
-  const r = await Review.findByIdAndUpdate(req.valid.params.id, { $inc: { reports: 1 } }, { new: true });
+  const r = await Review.findByIdAndUpdate(req.valid.params.id, { $inc: { reports: 1 } }, { returnDocument: "after" });
   if (r && r.reports >= 5) await Review.updateOne({ _id: r._id }, { status: "hidden" }); // auto-hide pending moderation
   send(res, null, { message: "Thanks, our team will take a look" });
 });

@@ -297,7 +297,7 @@ m.post("/categories", { ...ADMIN, summary: "Create category", body: categoryBody
 
 m.put("/categories/:id", { ...ADMIN, summary: "Update category", params: z.object({ id: zId }), body: categoryBody.partial() }, async (req, res) => {
   if (req.valid.body.parent && req.valid.body.parent === req.valid.params.id) throw ApiError.badRequest("A category cannot be its own parent");
-  const c = await Category.findByIdAndUpdate(req.valid.params.id, req.valid.body, { new: true, runValidators: true });
+  const c = await Category.findByIdAndUpdate(req.valid.params.id, req.valid.body, { returnDocument: "after", runValidators: true });
   if (!c) throw ApiError.notFound("Category not found");
   cache.del("categories:");
   cache.del("cms:");
@@ -443,7 +443,7 @@ m.put("/coupons/:id", { ...ADMIN, summary: "Update coupon", params: z.object({ i
   const existing = await Coupon.findById(req.valid.params.id).lean();
   if (!existing) throw ApiError.notFound("Coupon not found");
   checkCoupon({ ...existing, ...req.valid.body }); // validate the merged result, not just the patch
-  const c = await Coupon.findByIdAndUpdate(req.valid.params.id, req.valid.body, { new: true, runValidators: true });
+  const c = await Coupon.findByIdAndUpdate(req.valid.params.id, req.valid.body, { returnDocument: "after", runValidators: true });
   audit(req, "coupon.update", "Coupon", c._id, req.valid.body);
   send(res, c);
 });
@@ -472,7 +472,7 @@ m.post("/banners", { ...ADMIN, summary: "Create banner", body: bannerBody }, asy
   send(res, b, { status: 201 });
 });
 m.put("/banners/:id", { ...ADMIN, summary: "Update banner", params: z.object({ id: zId }), body: bannerBody.partial() }, async (req, res) => {
-  const b = await Banner.findByIdAndUpdate(req.valid.params.id, req.valid.body, { new: true });
+  const b = await Banner.findByIdAndUpdate(req.valid.params.id, req.valid.body, { returnDocument: "after" });
   if (!b) throw ApiError.notFound("Banner not found");
   cache.del("cms:");
   send(res, b);
@@ -499,7 +499,7 @@ m.get("/reviews", { ...ADMIN, summary: "Review moderation queue", query: z.objec
 });
 
 m.patch("/reviews/:id", { ...ADMIN, summary: "Hide / publish review", params: z.object({ id: zId }), body: z.object({ status: z.enum(["published", "hidden"]) }) }, async (req, res) => {
-  const r = await Review.findByIdAndUpdate(req.valid.params.id, { status: req.valid.body.status, ...(req.valid.body.status === "published" && { reports: 0 }) }, { new: true });
+  const r = await Review.findByIdAndUpdate(req.valid.params.id, { status: req.valid.body.status, ...(req.valid.body.status === "published" && { reports: 0 }) }, { returnDocument: "after" });
   if (!r) throw ApiError.notFound("Review not found");
   await recomputeRating(r.product);
   audit(req, `review.${req.valid.body.status}`, "Review", r._id);

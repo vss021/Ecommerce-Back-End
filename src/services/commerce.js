@@ -235,7 +235,7 @@ export async function restoreStock(items, session) {
 export async function walletMove(userId, type, amount, reason, orderId, session) {
   if (amount <= 0) return;
   const filter = { _id: userId, ...(type === "debit" && { walletBalance: { $gte: amount } }) };
-  const user = await User.findOneAndUpdate(filter, { $inc: { walletBalance: type === "credit" ? amount : -amount } }, { new: true, session });
+  const user = await User.findOneAndUpdate(filter, { $inc: { walletBalance: type === "credit" ? amount : -amount } }, { returnDocument: "after", session });
   if (!user) throw ApiError.conflict("Insufficient wallet balance", { code: "WALLET_INSUFFICIENT" });
   await WalletTransaction.create([{ user: userId, type, amount, reason, order: orderId, balanceAfter: user.walletBalance }], { session });
 }
@@ -374,7 +374,7 @@ export async function markOrderPaid(orderId, { providerOrderId, providerPaymentI
       $unset: { expiresAt: 1 },
       $push: { history: hist("confirmed", undefined, "Payment received"), "items.$[].history": hist("confirmed") },
     },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (order) {
     const user = await User.findById(order.user).lean();

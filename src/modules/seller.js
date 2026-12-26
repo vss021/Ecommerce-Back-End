@@ -79,7 +79,7 @@ m.get("/profile", { auth: true, summary: "My seller profile / application status
 });
 
 m.put("/profile", { ...SELLER, summary: "Update store details", body: z.object(zStoreBase).partial() }, async (req, res) => {
-  const p = await SellerProfile.findOneAndUpdate({ user: req.user._id }, req.valid.body, { new: true, runValidators: true });
+  const p = await SellerProfile.findOneAndUpdate({ user: req.user._id }, req.valid.body, { returnDocument: "after", runValidators: true });
   if (!p) throw ApiError.notFound("Seller profile not found");
   send(res, p);
 });
